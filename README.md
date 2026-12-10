@@ -107,14 +107,14 @@ Everything else — duplicates, fingerprints, history, statuses — is handled b
 
 ## Weekly automatic import (GitHub Actions)
 
-`.github/workflows/unidb-import.yml` (in the repository root) runs every Monday at 03:00 UTC, and
+`.github/workflows/unidb-import.yml` runs every Monday at 03:00 UTC, and
 on demand from the Actions tab ("Run workflow").
 
 Because the database will be too big to store in git, it lives as a file attached to a GitHub
 release called **unidb-data**. Each week the workflow downloads it, runs `import_all` and uploads
 the updated file. It never replaces an existing database with a new one if the download fails.
 
-Set up once, after the repository is on GitHub:
+Repository: https://github.com/soliev-muhammad/unidb (public). Set up once:
 
 1. Repository → Settings → Secrets and variables → Actions → add `UNIDB_CONTACT` and
    `SCORECARD_API_KEY`.
