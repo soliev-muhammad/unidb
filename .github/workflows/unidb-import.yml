@@ -1,0 +1,71 @@
+# Weekly import for unidb (the shared university database).
+# Keeps the database as an asset of the GitHub release "unidb-data": download → import → upload.
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   UNIDB_CONTACT      your email or the repo URL (Wikidata requires contact details)
+#   SCORECARD_API_KEY  free key from https://api.data.gov/signup/ (the US import is skipped without it)
+name: unidb weekly import
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # every Monday at 03:00 UTC
+  workflow_dispatch:       # plus a "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write          # needed to update the release that holds the database
+
+concurrency:
+  group: unidb-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UNIDB_CONTACT: ${{ secrets.UNIDB_CONTACT }}
+      SCORECARD_API_KEY: ${{ secrets.SCORECARD_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Get the current database (if there is one)
+        id: get
+        run: |
+          mkdir -p data
+          # Start a new database ONLY when GitHub says the release doesn't exist. Any other error stops the
+          # job, and a database that exists must download — reviews are never overwritten with a new file.
+          set +e
+          assets=$(gh release view unidb-data --json assets --jq '.assets[].name' 2>err.txt); code=$?
+          set -e
+          if [ $code -ne 0 ]; then
+            if grep -qi "release not found" err.txt; then echo "No database yet - starting a new one."; exit 0; fi
+            cat err.txt; exit 1
+          fi
+          if echo "$assets" | grep -qx unidb.sqlite; then
+            gh release download unidb-data --pattern unidb.sqlite --dir data
+            echo "Downloaded the existing database."
+          else
+            echo "Release exists but holds no database yet - starting a new one."
+          fi
+
+      - name: Run all importers
+        run: python -m unidb.import_all
+
+      - name: Save the database back to the release
+        # Also after an importer failure (keeps the others' progress), but never if the download failed.
+        if: always() && steps.get.outcome == 'success'
+        run: |
+          python -m unidb.sync checkpoint
+          gh release view unidb-data >/dev/null 2>&1 || \
+            gh release create unidb-data --title "unidb data" \
+              --notes "The unidb database, updated by the weekly import and by reviews. Not a software release."
+          gh release upload unidb-data data/unidb.sqlite --clobber

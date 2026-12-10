@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% set labels = {"pending": "Pending", "approved": "Approved", "later_review": "Later review", "rejected": "Rejected", "all": "All but rejected"} %}
+{% block title %}{{ labels[status] }} {{ what }}{% endblock %}
+{% block content %}
+<nav class="tabs">
+  {% for w in ["universities", "programmes"] %}
+  <a href="/admin?what={{ w }}&status={{ status }}&country={{ country }}" class="{{ 'on' if w == what }}">
+    {{ w|capitalize }} <span class="count">{{ counts[w].get('pending', 0) }} pending</span></a>
+  {% endfor %}
+</nav>
+
+<form class="filters" method="get" action="/admin">
+  <input type="hidden" name="what" value="{{ what }}">
+  {% if university %}<input type="hidden" name="university" value="{{ university }}">{% endif %}
+  <label>Status
+    <select name="status">
+      {% for s in statuses + ["all"] %}
+      <option value="{{ s }}" {{ 'selected' if s == status }}>{{ labels[s] }}{% if s != 'all' %} ({{ counts[what].get(s, 0) }}){% endif %}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Country
+    <select name="country">
+      <option value="">All countries</option>
+      {% for code, cname, n in countries %}
+      <option value="{{ code }}" {{ 'selected' if code == country }}>{{ code|flag }} {{ cname or code }} ({{ n }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Search <input type="search" name="q" value="{{ q }}" placeholder="{{ 'Name or website' if what == 'universities' else 'Programme or university' }}"></label>
+  <button class="btn">Filter</button>
+  {% if university %}<a href="/admin?what=programmes&status={{ status }}">Show all universities</a>{% endif %}
+</form>
+
+<p class="muted">{{ total }} record{{ '' if total == 1 else 's' }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</p>
+
+{% for item in items %}
+{% set uni = item if what == 'universities' else item.university %}
+{% set change = changes.get(item.id) %}
+<article class="card review">
+  <div class="logo">
+    {% if uni.logo_url %}<img src="{{ uni.logo_url }}" alt="" loading="lazy">{% else %}<span>{{ uni.name[:1] }}</span>{% endif %}
+  </div>
+  <div class="body">
+    <div class="head">
+      <span class="badge {{ item.status }}">{{ labels[item.status] }}</span>
+      <span class="muted">{{ uni.country|flag }} {{ uni.country_name or uni.country or '—' }}{% if uni.city %} · {{ uni.city }}{% endif %}</span>
+    </div>
+    {% if what == 'universities' %}
+      <h2>{{ item.name }}</h2>
+      <dl>
+        <dt>Website</dt><dd>{% if item.website %}<a href="{{ item.website }}" target="_blank" rel="noopener">{{ item.website }}</a>{% else %}—{% endif %}</dd>
+        <dt>Programmes</dt><dd><a href="/admin?what=programmes&status=all&university={{ item.id }}">{{ item.programmes|length }} in database</a>{% if pending_programmes.get(item.id) %} · {{ pending_programmes[item.id] }} waiting{% endif %}</dd>
+      </dl>
+    {% else %}
+      <h2>{{ item.name }}</h2>
+      <p class="sub"><a href="/admin?what=universities&status=all&q={{ uni.name|urlencode }}">{{ uni.name }}</a> <span class="badge small {{ uni.status }}">university {{ labels[uni.status]|lower }}</span></p>
+      <dl>
+        <dt>Level</dt><dd>{{ item.degree_level or '—' }}</dd>
+        <dt>Language</dt><dd>{{ item.language or '—' }}</dd>
+        <dt>Tuition / year</dt><dd>{% if item.tuition_international %}{{ '{:,.0f}'.format(item.tuition_international) }} {{ item.currency or '' }}{% else %}—{% endif %}</dd>
+        <dt>Deadline</dt><dd>{{ item.application_deadline or '—' }}</dd>
+        {% if item.requirements %}<dt>Requirements</dt><dd>{{ item.requirements[:300] }}</dd>{% endif %}
+      </dl>
+    {% endif %}
+    <p class="sources">Source:
+      {% for s in sources.get(item.id, []) %}
+        {% if s.source_url %}<a href="{{ s.source_url }}" target="_blank" rel="noopener">{{ s.source }}</a>{% else %}{{ s.source }}{% endif %}{{ ', ' if not loop.last }}
+      {% endfor %}
+      {% if item.locked_fields %}<span class="muted"> · edited by hand: {{ item.locked_fields|join(', ') }}</span>{% endif %}
+    </p>
+    {% if change %}
+    <details class="changes" open>
+      <summary>{% if change.reason == 'source_added' %}Filled in by {{ change.source }}{% else %}Changed in {{ change.source }}{% endif %}
+        on {{ change.when.strftime('%d %b %Y') }}{% if change.old_status and change.old_status != 'pending' %} · was {{ labels[change.old_status]|lower }}{% endif %}</summary>
+      <table>{% for key, old, new in change.diff %}
+        <tr><th>{{ key }}</th><td class="old">{{ old if old is not none else '—' }}</td><td>→</td><td class="new">{{ new if new is not none else '—' }}</td></tr>
+      {% endfor %}</table>
+    </details>
+    {% elif item.status == 'pending' %}
+    <p class="muted new-record">New record — nothing to compare with yet.</p>
+    {% endif %}
+  </div>
+  <div class="actions">
+    {% for s, label, cls in [("approved", "Approve", "primary"), ("later_review", "Later review", ""), ("rejected", "Reject", "danger")] %}
+    <form method="post" action="/admin/{{ what }}/{{ item.id }}/status">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+      <input type="hidden" name="status" value="{{ s }}">
+      <button class="btn {{ cls }}" {{ 'aria-current=true' if item.status == s }}>{{ label }}</button>
+    </form>
+    {% endfor %}
+    <a class="btn" href="/admin/{{ what }}/{{ item.id }}/edit?back={{ back|urlencode }}">Edit</a>
+    {% if what == 'universities' and (pending_programmes.get(item.id) or item.status != 'approved') %}
+    <form method="post" action="/admin/universities/{{ item.id }}/approve-all">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+      <button class="btn primary outline" title="Approves this university and all its pending or later-review programmes. Rejected ones stay rejected.">
+        Approve all for this university{% if pending_programmes.get(item.id) %} (+{{ pending_programmes[item.id] }}){% endif %}</button>
+    </form>
+    {% endif %}
+  </div>
+</article>
+{% else %}
+<p class="empty card">Nothing here. {% if status == 'pending' %}The queue is empty — well done.{% endif %}</p>
+{% endfor %}
+
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a class="btn" href="{{ page_url(page - 1) }}">← Previous</a>{% endif %}
+  {% if page < pages %}<a class="btn" href="{{ page_url(page + 1) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

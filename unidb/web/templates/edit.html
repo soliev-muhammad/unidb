@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% set labels = {"pending": "Pending", "approved": "Approved", "later_review": "Later review", "rejected": "Rejected"} %}
+{% set names = {"name": "Name", "country": "Country code (e.g. LV)", "country_name": "Country name", "city": "City",
+  "website": "Website", "logo_url": "Logo URL", "degree_level": "Degree level", "language": "Language",
+  "tuition_international": "Tuition per year (international)", "currency": "Currency (e.g. EUR)",
+  "application_deadline": "Application deadline", "requirements": "Requirements"} %}
+{% block title %}Edit {{ entity.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ back }}">← Back to the queue</a></p>
+<div class="edit-grid">
+<form method="post" class="card editform">
+  <h1>{{ entity.name }}</h1>
+  <p><span class="badge {{ entity.status }}">{{ labels[entity.status] }}</span>
+    {% if what == 'programmes' %}<span class="muted">at {{ entity.university.name }}</span>{% endif %}</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+  {% for f in fields %}
+  {% set value = entity[f] %}
+  <label>{{ names[f] }}{% if f in entity.locked_fields %} <span class="lock">edited by hand — imports won't change it</span>{% endif %}
+    {% if f == 'requirements' %}
+      <textarea name="{{ f }}" rows="5">{{ value or '' }}</textarea>
+    {% elif f == 'degree_level' %}
+      <select name="{{ f }}"><option value="">—</option>
+        {% for l in ["bachelor", "master", "phd", "foundation", "other"] %}<option {{ 'selected' if value == l }}>{{ l }}</option>{% endfor %}
+      </select>
+    {% elif f == 'application_deadline' %}
+      <input type="date" name="{{ f }}" value="{{ value or '' }}">
+    {% else %}
+      <input type="text" name="{{ f }}" value="{{ value if value is not none else '' }}">
+    {% endif %}
+  </label>
+  {% if f in entity.locked_fields %}<label class="check"><input type="checkbox" name="unlock" value="{{ f }}"> let imports update “{{ names[f] }}” again</label>{% endif %}
+  {% endfor %}
+  <div class="row">
+    <button class="btn primary" name="action" value="approve">Save and approve</button>
+    <button class="btn" name="action" value="save">Save, keep for later review</button>
+  </div>
+  <p class="muted">Fields you change here are kept even when the source changes later; the record still comes back for review then.</p>
+</form>
+
+<aside>
+  <section class="card">
+    <h2>Sources</h2>
+    <ul>{% for s in sources %}
+      <li>{% if s.source_url %}<a href="{{ s.source_url }}" target="_blank" rel="noopener">{{ s.source }}</a>{% else %}{{ s.source }}{% endif %}
+        <span class="muted">· id {{ s.source_id }} · last seen {{ s.last_seen.strftime('%d %b %Y') }}</span></li>
+    {% endfor %}</ul>
+  </section>
+  {% if change %}
+  <section class="card">
+    <h2>Last change from the source</h2>
+    <table class="changes">{% for key, old, new in change.diff %}
+      <tr><th>{{ key }}</th><td class="old">{{ old if old is not none else '—' }}</td><td>→</td><td class="new">{{ new if new is not none else '—' }}</td></tr>
+    {% endfor %}</table>
+  </section>
+  {% endif %}
+  <section class="card">
+    <h2>History</h2>
+    <ol class="history">{% for h in history %}
+      <li><strong>{{ h.reason|replace('_', ' ') }}</strong>{% if h.source %} ({{ h.source }}){% endif %}
+        <span class="muted">{{ h.changed_at.strftime('%d %b %Y %H:%M') }}</span>
+        {% if h.old_status != h.new_status %}<br>{{ labels.get(h.old_status, h.old_status) }} → {{ labels.get(h.new_status, h.new_status) }}{% endif %}
+        {% set d = diff(h.old_values, h.new_values) %}
+        {% if d %}<br><span class="muted">{% for k, o, n in d %}{{ k }}: {{ o if o is not none else '—' }} → {{ n if n is not none else '—' }}{{ '; ' if not loop.last }}{% endfor %}</span>{% endif %}
+      </li>
+    {% else %}<li class="muted">No changes yet.</li>{% endfor %}</ol>
+  </section>
+</aside>
+</div>
+{% endblock %}
