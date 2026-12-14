@@ -222,3 +222,66 @@ def test_a_country_in_use_cannot_be_deleted(session, site):
     client, _ = logged_in_client()
     page = client.get("/admin/kahrabo/edit/countries/0").text
     assert "Can't delete: used by" in page
+
+
+def test_kahrabo_decision_writes_approved_into_the_website_file_and_the_tick_writes_it_back(session, site):
+    """Only approved records are shown on the website, and the website is built from its files: Approve for
+    Kahrabo / Don't use set "approved" in the file; the "Approved" tick in Edit content sets the decision."""
+    import json
+    from unidb.models import ProductStatus
+    ing = Ingestor(session, "wikidata")
+    ing.university(UniversityData(source_id="Q1", name="Riga Technical University", country="LV"))
+    ing.finish()
+    uni = session.scalar(select(University))
+    uni.kahrabo_slug = "rtu"
+    session.commit()
+    client, csrf = logged_in_client()
+    approved = lambda: next(u for u in json.loads((site / "src/data/universities.json").read_text(encoding="utf-8"))
+                            if u["slug"] == "rtu").get("approved")  # noqa: E731
+
+    def decide(status):
+        return client.post(f"/admin/universities/{uni.id}/product", follow_redirects=True, data={
+            "csrf": csrf, "product": "kahrabo", "status": status, "back": "/admin/kahrabo?tab=universities#k-rtu"})
+
+    page = decide("approved").text
+    assert approved() is True and "On the website" in page
+    decide("rejected")
+    assert approved() is False
+    decide("approved")
+    # A file changed elsewhere: the decision is kept in KrEd-DB and the page says the file wasn't updated.
+    path = site / "src/data/universities.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.append({**data[0], "slug": "broken", "country": "nowhere"})
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    page = decide("unused").text
+    assert "the website&#39;s file was not updated" in page or "the website's file was not updated" in page
+    session.refresh(uni)
+    assert uni.kahrabo_status == ProductStatus.unused.value
+    data.pop()
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # The tick in Edit content → KrEd-DB's decision (the file still says approved after the failed write).
+    i = next(n for n, u in enumerate(data) if u["slug"] == "rtu")
+    url = f"/admin/kahrabo/edit/universities/{i}"
+    decide("approved")
+    fields = [(k, v) for k, v in form_of(client.get(url).text) if k != "f.approved"]
+    submit(client, url, fields)
+    session.refresh(uni)
+    assert not approved() and uni.kahrabo_status == ProductStatus.unused.value
+    fields = [(k, v) for k, v in form_of(client.get(url).text) if k != "f.approved"]
+    submit(client, url, fields, **{"f.approved": "on"})
+    session.refresh(uni)
+    assert approved() is True and uni.kahrabo_status == ProductStatus.approved.value
+
+
+def test_country_caps_come_from_the_data(session, site):
+    """"Universities allowed" (shared between countries if set) replaces the hard-coded limits."""
+    import json
+    client, _ = logged_in_client()
+    countries = json.loads((site / "src/data/countries.json").read_text(encoding="utf-8"))
+    i = next(n for n, c in enumerate(countries) if c["slug"] == "latvia")
+    url = f"/admin/kahrabo/edit/countries/{i}"
+    r = submit(client, url, form_of(client.get(url).text), **{"f.universitiesAllowed": "0"})
+    assert "too many universities for latvia+lithuania" in r.text
+    r = submit(client, url, form_of(client.get(url).text), **{"f.universitiesAllowed": ""})
+    assert "Saved" in r.text

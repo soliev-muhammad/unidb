@@ -45,6 +45,26 @@ def save(collection: str, records: list, hashes: dict, rename: dict | None = Non
     return _run("save", {"collection": collection, "records": records, "hashes": hashes, "rename": rename})
 
 
+def set_approved(kind: str, flags: dict[str, bool]) -> list[str]:
+    """Write "approved" (shown on the website) for records of one kind, by slug. Returns the slugs that changed.
+    Raises StoreError if the website's files can't be read or saved."""
+    if not flags:
+        return []
+    store = read()
+    records = [dict(r) for r in store["data"][kind]]
+    changed = []
+    for r in records:
+        if r.get("slug") in flags and bool(r.get("approved")) != flags[r["slug"]]:
+            r["approved"] = flags[r["slug"]]
+            changed.append(r["slug"])
+    if changed:
+        result = save(kind, records, store["hashes"])
+        if result["status"] != 200:
+            body = result["body"]
+            raise StoreError("; ".join(body.get("errors") or [body.get("error", "not saved")]))
+    return changed
+
+
 # ── Records ↔ form fields ────────────────────────────────────────────────────
 
 ROWS_EXTRA = 2  # empty rows offered for adding
@@ -105,7 +125,13 @@ def parse(fields: list[dict], form, prefix: str, original: dict) -> dict:
             out[key] = value if value or old is not None else None
         else:  # text, textarea, rich
             out[key] = _text(form.get(name), old)
+        if original is not None and key not in original and _blank(out[key]):
+            del out[key]  # a field added to the schema later stays out of old records until it is filled in
     return out
+
+
+def _blank(value) -> bool:
+    return value is None or value is False or value == "" or value == []
 
 
 def _parse_rows(f: dict, form, name: str, old_rows: list) -> list:

@@ -36,6 +36,6 @@
   {% endif %}
 </nav>
 {% endif %}
-<main>{% block content %}{% endblock %}</main>
+<main>{% if request.query_params.get('problem') %}<p class="error">{{ request.query_params.get('problem') }}</p>{% endif %}{% block content %}{% endblock %}</main>
 </body>
 </html>

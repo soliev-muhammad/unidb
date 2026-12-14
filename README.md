@@ -93,7 +93,9 @@ The Kahrabo workspace reads `website/src/data/*.json` (set `KAHRABO_WEBSITE_DIR`
 website is elsewhere). For each Kahrabo university or programme: **Link to a
 shared record** (suggestions from the English name and the official website in links.json, or
 search), then the facts side by side with differences in red. Nothing is copied in either
-direction. **Approve for Kahrabo** is recorded; the website starts reading it in stage 2. 
+direction. The website shows only approved records: **Approve for Kahrabo** ticks "Approved" in the
+website's file, **Don't use** / **Not decided** untick it (a source change, "look again", leaves it), and the
+tick in Edit content sets the decision back here. Each record shows whether it is on the website. 
 
 **Edit content** (Kahrabo workspace) edits all of the website's content: countries, universities,
 programmes, scholarships, official links, FAQ, service prices and guides. The website's files stay

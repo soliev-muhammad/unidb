@@ -122,18 +122,23 @@ def change_product_status(request: Request, what: str, record_id: int, product: 
         review.set_product_status(db, what, record_id, product, status)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
-    return RedirectResponse(safe_back(back), status_code=303)
+    problem = kahrabo.write_approval(db, what, [record_id]) if product == "kahrabo" else None
+    return RedirectResponse(kahrabo.with_param(safe_back(back), "problem", problem) if problem else safe_back(back), status_code=303)
 
 
 @app.post("/admin/universities/{record_id:int}/approve-all", include_in_schema=False)
 def approve_all(request: Request, record_id: int, csrf: str = Form(""), back: str = Form("/admin"),
                 product: str = Form(""), db: Session = Depends(get_db), _=Depends(require_admin)):
     check_csrf(request, csrf)
+    problem = None
     if product:
         review.approve_for_product_with_programmes(db, record_id, product)
+        if product == "kahrabo":
+            programme_ids = list(db.scalars(select(Programme.id).where(Programme.university_id == record_id)))
+            problem = kahrabo.write_approval(db, "universities", [record_id]) or kahrabo.write_approval(db, "programmes", programme_ids)
     else:
         review.approve_university_with_programmes(db, record_id)
-    return RedirectResponse(safe_back(back), status_code=303)
+    return RedirectResponse(kahrabo.with_param(safe_back(back), "problem", problem) if problem else safe_back(back), status_code=303)
 
 
 def _workspace_of(back: str) -> str:

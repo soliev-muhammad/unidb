@@ -3,9 +3,9 @@
 {% block content %}
 <h1>Kahrabo {{ 'universities' if tab == 'universities' else 'programmes' }}</h1>
 <p class="muted">Read from the website's data files (website/src/data/{{ tab }}.json); change their texts with “Edit”. Here you link each one to its shared record, see where the facts differ and approve it for Kahrabo.
-  Nothing is copied automatically in either direction.</p>
+  Nothing is copied automatically in either direction. Only approved records are shown on the website: Approve for Kahrabo ticks “Approved” in the website's file, Don't use / Not decided untick it. (A programme also needs its university approved.)</p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p><strong>{{ counts.linked }}</strong> of {{ counts.total }} linked · <strong>{{ counts.approved }}</strong> approved for Kahrabo</p>
+<p><strong>{{ counts.linked }}</strong> of {{ counts.total }} linked · <strong>{{ counts.approved }}</strong> approved for Kahrabo · <strong>{{ counts.on_site }}</strong> on the website</p>
 
 {% for r in rows %}
 {% set k = r.k %}
@@ -15,6 +15,7 @@
     <h2>{{ k.name }}</h2>
     {% if tab == 'programmes' %}<p class="muted">{{ r.parent or k.university }} · {{ k.level }} · {{ k.language }}</p>
     {% else %}<p class="muted">{{ k.city }} · {{ k.country }}</p>{% endif %}
+    <p>{% if k.approved %}<span class="badge approved">On the website</span>{% else %}<span class="badge">Not on the website</span>{% endif %}</p>
     {% if k.placeholder %}<p class="muted">Placeholder data on the website.</p>{% endif %}
   </div>
   <div>
@@ -47,5 +48,5 @@
   </div>
 </article>
 {% endfor %}
-<p class="muted">In stage 1 “Approve for Kahrabo” is recorded only; the website starts using it in stage 2.</p>
+<p class="muted">Records not linked to a shared record (e.g. programmes): tick “Approved” in Edit content.</p>
 {% endblock %}

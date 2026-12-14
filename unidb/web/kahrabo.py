@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import aplist_sync, kahrabo_files as kf, kahrabo_store as ks, review
 from ..ingest import host_of
-from ..models import Country, Programme, Status, University
+from ..models import Country, ProductStatus, Programme, Status, University
 from .common import check_csrf, get_db, render, require_admin
 
 router = APIRouter(prefix="/admin/kahrabo", include_in_schema=False, dependencies=[Depends(require_admin)])
@@ -59,7 +59,8 @@ def overview(request: Request, tab: str = "universities", db: Session = Depends(
         rows.append({"k": k, "shared": shared, "facts": facts, "parent": parent,
                      "differences": sum(f["differs"] for f in facts)})
     counts = {"linked": sum(1 for r in rows if r["shared"]), "total": len(rows),
-              "approved": sum(1 for r in rows if r["shared"] and r["shared"].kahrabo_status == "approved")}
+              "approved": sum(1 for r in rows if r["shared"] and r["shared"].kahrabo_status == "approved"),
+              "on_site": sum(1 for r in rows if r["k"].get("approved"))}
     return render(request, "kahrabo.html", workspace="kahrabo", tab=tab, rows=rows, error=error, counts=counts,
                   back=f"/admin/kahrabo?tab={tab}")
 
@@ -123,6 +124,35 @@ def link_save(request: Request, what: str, slug: str, record_id: str = Form(""),
 
 
 # ── Editing the website's content (the files stay the store; see kahrabo_store.py) ──────────
+
+# ── "Approved" on the website ─────────────────────────────────────────────────
+# Kahrabo's decision lives in KrEd-DB (kahrabo_status) but the website is built from its files, so
+# Approve for Kahrabo / Don't use / Not decided also write "approved" into the linked website record.
+# "Look again" (a source changed the shared record) leaves the website as it is.
+
+FILE_FLAG = {ProductStatus.approved.value: True, ProductStatus.rejected.value: False, ProductStatus.unused.value: False}
+
+
+def write_approval(db: Session, what: str, record_ids: list[int]) -> str | None:
+    """Mirror kahrabo_status of these records into the website's files. Returns an error message or None."""
+    model = {"universities": University, "programmes": Programme}[what]
+    flags: dict[str, dict[str, bool]] = {"universities": {}, "programmes": {}}
+    for rec in db.scalars(select(model).where(model.id.in_(record_ids), model.kahrabo_slug.is_not(None))):
+        if rec.kahrabo_status in FILE_FLAG:
+            flags[what][rec.kahrabo_slug] = FILE_FLAG[rec.kahrabo_status]
+    try:
+        for kind, f in flags.items():
+            ks.set_approved(kind, f)
+    except ks.StoreError as exc:
+        return f"Recorded in KrEd-DB, but the website's file was not updated: {exc}"
+    return None
+
+
+def with_param(url: str, key: str, value: str) -> str:
+    """Add a query parameter to an address that may end in #fragment."""
+    base, _, fragment = url.partition("#")
+    return f"{base}{'&' if '?' in base else '?'}{urlencode({key: value})}" + (f"#{fragment}" if fragment else "")
+
 
 def _store():
     try:
@@ -245,6 +275,13 @@ async def edit_save(request: Request, kind: str, index: str, db: Session = Depen
         model = University if kind == "universities" else Programme
         db.execute(update(model).where(model.kahrabo_slug == rename["from"]).values(kahrabo_slug=rename["to"]))
         db.commit()
+    if kind in ("universities", "programmes") and bool(rec.get("approved")) != bool((original or {}).get("approved")):
+        # The "Approved" tick and KrEd-DB's Kahrabo decision stay the same for a linked record.
+        model = University if kind == "universities" else Programme
+        shared = db.scalar(select(model).where(model.kahrabo_slug == rec.get("slug")))
+        if shared is not None:
+            review.set_product_status(db, kind, shared.id, "kahrabo",
+                                      ProductStatus.approved.value if rec.get("approved") else ProductStatus.unused.value)
     new_index = len(records) - 1 if i is None else i
     note = f"Saved: {', '.join(body['changed']) or 'nothing changed'}" + (f" · {body['renamed']} reference(s) renamed" if body.get("renamed") else "")
     return RedirectResponse(f"/admin/kahrabo/edit/{kind}/{new_index}/saved?" + urlencode({"note": note}), status_code=303)
