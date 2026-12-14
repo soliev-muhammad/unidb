@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set tab = what %}
+{% block title %}Link {{ k.name }}{% endblock %}
+{% block content %}
+<p><a href="/admin/kahrabo?tab={{ what }}#k-{{ k.slug }}">← Back to Kahrabo {{ what }}</a></p>
+<h1>Link “{{ k.name }}”</h1>
+<p class="muted">Kahrabo slug {{ k.slug }}{% if k.nameEn %} · English name “{{ k.nameEn }}”{% endif %}
+  {% if what == 'universities' %} · country {{ country or k.country }}{% if website %} · website {{ website }}{% endif %}
+  {% else %} · {{ k.level }} · {{ k.language }}{% endif %}</p>
+
+{% if what == 'programmes' and not parent %}
+<p class="error">Its university (“{{ parent_slug }}”) is not linked yet. <a href="/admin/kahrabo/universities/{{ parent_slug }}/link">Link the university first</a>, or search all programmes below.</p>
+{% endif %}
+
+{% if current %}
+<section class="card">
+  <p>Linked now to <a href="/admin/{{ what }}/{{ current.id }}/edit">{{ current.name }}</a>.</p>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="record_id" value="">
+    <button class="btn danger">Remove the link</button></form>
+</section>
+{% endif %}
+
+{% macro choice(rec) %}
+<li class="card" style="display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:8px">
+  <div>
+    <strong>{{ rec.name }}</strong> <span class="badge small {{ rec.status }}">facts {{ STATUS_LABELS[rec.status]|lower }}</span>
+    <div class="muted">
+      {% if what == 'universities' %}{{ rec.city or '' }} · {{ rec.website or 'no website' }}
+      {% else %}{{ rec.university.name }} · {{ rec.degree_level or '—' }} · {{ rec.language or '—' }}{% endif %}
+      {% if rec.kahrabo_slug and rec.kahrabo_slug != k.slug %} · already linked to “{{ rec.kahrabo_slug }}” (linking moves it here){% endif %}
+    </div>
+  </div>
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="record_id" value="{{ rec.id }}">
+    <button class="btn primary" {{ 'aria-current=true' if current and current.id == rec.id }}>Link</button></form>
+</li>
+{% endmacro %}
+
+<h2>{{ 'Suggestions' if what == 'universities' else 'Programmes of the linked university' }}</h2>
+{% if suggestions %}<ul style="list-style:none;padding:0">{% for rec in suggestions %}{{ choice(rec) }}{% endfor %}</ul>
+{% else %}<p class="muted">No suggestions{% if what == 'universities' %}: the English name and website gave no match in this country{% endif %}. Search below.</p>{% endif %}
+
+<h2>Search</h2>
+<form method="get" class="filters">
+  <label>{{ 'Name or website' if what == 'universities' else 'Programme name' }} <input type="search" name="q" value="{{ q }}" autofocus></label>
+  <button class="btn">Search</button>
+</form>
+{% if q %}
+  {% if results %}<ul style="list-style:none;padding:0">{% for rec in results %}{{ choice(rec) }}{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing found for “{{ q }}”. If it is missing from the shared data, add it via an import first.</p>{% endif %}
+{% endif %}
+{% endblock %}

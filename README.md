@@ -1,8 +1,18 @@
-# unidb — shared university database
+# KrEd-DB (folder and package: unidb) — shared university database
 
 Loads universities and programmes automatically from public sources, lets you review them on a
-simple admin page, and serves **only approved records** to Aplist and the Kahrabo website through
-a read API.
+simple admin page, decides what **Kahrabo** uses, and is the one database for both websites:
+Kahrabo's content is edited here, and Aplist gets a copy with **Sync with Aplist** (Aplist decides what
+its collection uses in its own admin). The folder, Python package and GitHub repository keep
+the name `unidb`; only the name on screen is KrEd-DB.
+
+**Two workspaces**, each with its own colour band and an always-visible switcher, so you know
+where you are working:
+
+| Workspace | Colour | Address | What you do there |
+| --- | --- | --- | --- |
+| All data | black | `/admin` | Review the facts (queue), edit, countries by region, permanent delete, **Sync with Aplist** |
+| Kahrabo | amber | `/admin/kahrabo` | Link the website's universities/programmes to shared records, see where facts differ, approve for Kahrabo, **Edit content** (forms over the website's data files) |
 
 ```
 Wikidata ─┐
@@ -43,7 +53,7 @@ Each time you open a new PowerShell window, activate the environment again
 | Import from every source | `python -m unidb.import_all` |
 | Only some sources / countries | `python -m unidb.import_all --only wikidata,hipo --countries LV,LT` |
 | Quick test (50 universities per source) | `python -m unidb.import_all --limit 50` |
-| Admin page + API | `python -m unidb.serve` → http://127.0.0.1:8000/admin |
+| KrEd-DB + API | `python -m unidb.serve` → http://127.0.0.1:8000/admin |
 | Run the tests | `python -m pytest` |
 
 The first full import takes roughly 15–30 minutes (Wikidata is asked one country at a time, politely).
@@ -52,6 +62,16 @@ Later runs only change what changed.
 ## How reviewing works
 
 Open http://127.0.0.1:8000/admin and log in with `ADMIN_PASSWORD`.
+
+Each record has two statuses:
+
+- **Facts** (`status`, All data workspace): pending / approved / later review / rejected. Are the
+  facts right?
+- **Kahrabo** (`kahrabo_status`): not decided / approved / not used, plus "changed, look again" when a
+  source changed a record you had approved for Kahrabo. Approving for Kahrabo also marks the facts as
+  approved (and, for a programme, its university's). (`aplist_status` is still in the file, unused.)
+
+The All data queue:
 
 - The queue shows **pending** records as cards: logo, name, country, key fields, a link to each
   source, and — if an import changed something — the old value crossed out next to the new one.
@@ -63,6 +83,42 @@ Open http://127.0.0.1:8000/admin and log in with `ADMIN_PASSWORD`.
 - **Approve all for this university** — the university and all its pending / later-review
   programmes. Rejected programmes stay rejected.
 - Filters: status, country, search; the Programmes tab can be narrowed to one university.
+- **Delete permanently…** — on rejected records and at the bottom of the edit form. Asks for
+  confirmation; a university takes its programmes with it. Its source records stay, marked
+  "do not import again", so imports never bring it back. A history entry keeps the last values.
+- **Countries** — region → country → universities. The region is worked out from the country code
+  (`unidb/regions.py`); English and Russian names can be corrected.
+
+The Kahrabo workspace reads `website/src/data/*.json` (set `KAHRABO_WEBSITE_DIR` in `.env` if the
+website is elsewhere). For each Kahrabo university or programme: **Link to a
+shared record** (suggestions from the English name and the official website in links.json, or
+search), then the facts side by side with differences in red. Nothing is copied in either
+direction. **Approve for Kahrabo** is recorded; the website starts reading it in stage 2. 
+
+**Edit content** (Kahrabo workspace) edits all of the website's content: countries, universities,
+programmes, scholarships, official links, FAQ, service prices and guides. The website's files stay
+the store; KrEd-DB reads and saves them through the website's own helper
+(`website/scripts/editor/cli.mjs`, needs Node.js), so the checks of `npm run validate`, backups,
+"changed elsewhere" protection and slug renames are the same as before. Forms are drawn from
+`website/scripts/editor/schema.mjs` (`unidb/kahrabo_store.py`, templates `kahrabo_list.html`,
+`kahrabo_form.html`, `_field.html`). Linked records show the shared facts with **Copy** buttons.
+
+**Sync with Aplist** (All data → Sync with Aplist, or `python -m unidb.aplist_sync`; `unidb/aplist_sync.py`).
+Aplist is online and KrEd-DB on this PC, so KrEd-DB calls Aplist (`APLIST_URL`, `APLIST_TOKEN` in `.env`,
+the same secret as `KRED_TOKEN` in Aplist's `.env`):
+
+1. It fetches the entries you approved in Aplist admin (Одобрение) that KrEd-DB doesn't have yet —
+   universities users added themselves, Kahrabo entries sent without a shared record — and adds them
+   through the import engine as source `aplist`, with approved facts (a university KrEd-DB already
+   knows gets it as one more source). Their ids go back, so Aplist links each template to its record.
+2. It sends Aplist a copy of every record that isn't rejected (about 31,000, in batches; a few seconds
+   locally). Aplist uses it for "Из KrEd-DB" (search and add) and to offer "KrEd-DB has a newer value"
+   on its templates. Aplist never changes a template by itself.
+
+**To Aplist** (Kahrabo → Edit content, on a university or programme) puts that record into Aplist
+admin's approval window: the linked shared record with its facts, or — not linked — Kahrabo's facts
+with the university's English name (refused without one: Aplist's university data is English, and
+the English name lets KrEd-DB match the university it already has).
 
 Rules the importer follows:
 
@@ -71,7 +127,7 @@ Rules the importer follows:
   its name within the same country — the new source is then linked to the existing record.
 - Each record remembers a fingerprint (hash) of what its source sent. When the fingerprint
   changes, the old version goes to the history and the record goes back to **pending**, even if
-  it was approved or rejected.
+  it was approved or rejected. A Kahrabo approval goes back to "changed, look again".
 - Fields you corrected by hand are never overwritten by an import (the edit form lets you
   release them again). The record still comes back for review when its source changes.
 
@@ -79,13 +135,16 @@ Rules the importer follows:
 
 Approved records only. Interactive documentation: http://127.0.0.1:8000/api/docs
 
+Add `for=kahrabo` to get only what Kahrabo may use. Without `for`, records whose facts are approved
+are returned. (Aplist doesn't read this API any more: it gets a copy with Sync with Aplist.)
+
 | Endpoint | Filters |
 | --- | --- |
-| `GET /api/universities` | `country` (ISO code, e.g. `LV`), `q` (part of the name), `limit` (≤1000), `offset` |
+| `GET /api/universities` | `for`, `country` (ISO code, e.g. `LV`), `q` (part of the name), `limit` (≤1000), `offset` |
 | `GET /api/universities/{id}` | — |
-| `GET /api/programmes` | `country`, `university_id`, `degree_level`, `q`, `limit`, `offset` |
+| `GET /api/programmes` | `for`, `country`, `university_id`, `degree_level`, `q`, `limit`, `offset` |
 
-Programmes are returned only when the programme **and** its university are approved.
+Programmes are returned only when the programme is approved (for that product, with `for`) **and** its university's facts are approved.
 `degree_level` uses the same values as Aplist: `bachelor`, `master`, `phd`, `foundation`, `other`.
 Countries are ISO codes plus `country_name` in English; Aplist and Kahrabo show Russian names, so
 map the code to their own country names.
@@ -140,12 +199,16 @@ Windows Task Scheduler (action: `C:\path\to\unidb\.venv\Scripts\python.exe`, arg
 
 | Path | What it is |
 | --- | --- |
-| `unidb/models.py` | The tables: universities, programmes, source_records, history |
+| `unidb/models.py` | The tables: universities, programmes, source_records, countries, history |
+| `unidb/db.py` | Connection; on start adds missing columns to an older file (backup to `data/backups/` first) and fills countries |
+| `unidb/regions.py` | Country code → region |
+| `unidb/aplist_sync.py` | Sync with Aplist (approved entries in, copy out) and To Aplist |
+| `unidb/kahrabo_files.py` | Reads the Kahrabo website's data files and compares facts |
 | `unidb/ingest.py` | The import engine: duplicates, fingerprints, history, statuses |
 | `unidb/importers/` | One module per source, all with the same interface (`base.py`) |
 | `unidb/import_all.py` | Runs all importers |
-| `unidb/review.py` | Approve / later review / reject / edit / approve all |
-| `unidb/web/` | Admin page and read API (FastAPI + Jinja2 templates) |
+| `unidb/review.py` | Approve / later review / reject / edit / approve all; Kahrabo status; Kahrabo links; permanent delete |
+| `unidb/web/` | `app.py` (All data, Sync with Aplist, API), `kahrabo.py`, `queue.py`, `common.py`; Jinja2 templates |
 | `unidb/sync.py` | Download / upload the database to GitHub |
 | `data/unidb.sqlite` | The database (not committed) |
 | `tests/` | Tests; they use a temporary database and no internet |

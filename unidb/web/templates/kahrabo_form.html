@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_field.html" import field %}
+{% set tab = 'edit' %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<p><a href="/admin/kahrabo/edit/{{ kind }}">← {{ spec.label }}</a>{% if spec.page and rec.slug %} · page: {{ spec.page.replace('{slug}', rec.slug) }}{% endif %}</p>
+<h1>{{ heading }}</h1>
+{% if message %}<p><b>{{ message }}</b></p>{% endif %}
+{% if errors %}<div class="error"><b>Not saved:</b><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if shared %}
+<fieldset><legend>Shared record (KrEd-DB): {{ shared.name }}</legend>
+  <table class="facts">{% for c in copyable %}
+    <tr><th>{{ c.label }}</th><td>{{ c.shared if c.shared not in (none, '') else '—' }}</td><td>Kahrabo: {{ c.kahrabo if c.kahrabo not in (none, '') else '—' }}</td>
+      <td>{% if c.shared not in (none, '') and c.shared != c.kahrabo %}<button form="recform" name="copy" value="{{ c.key }}">Copy</button>{% endif %}</td></tr>
+  {% endfor %}</table>
+  <small>Copy fills the field below; it is saved only when you press Save.</small>
+</fieldset>
+{% endif %}
+
+<form method="post" id="recform" class="plain">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="hashes" value="{{ hashes_json }}">
+  <input type="hidden" name="original_slug" value="{{ original_slug or '' }}">
+  {% for f in spec.fields %}{{ field(f, rec.get(f.key), 'f.' ~ f.key, data, schema) }}{% endfor %}
+  <datalist id="timezones">{% for z in ['Europe/Riga', 'Europe/Vilnius', 'Europe/Tallinn', 'Europe/Warsaw', 'Europe/Helsinki', 'Europe/Rome', 'Asia/Dushanbe'] %}<option value="{{ z }}">{% endfor %}</datalist>
+  <p><button name="action" value="save">Save</button></p>
+</form>
+{% if index is not none and kind in ('universities', 'programmes') %}
+<form method="post" action="/admin/kahrabo/edit/{{ kind }}/{{ index }}/to-aplist">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p><button>To Aplist</button> <small>Puts this {{ 'university' if kind == 'universities' else 'programme' }} into Aplist admin's approval window{% if shared %} (with the shared record's facts){% else %} (with Kahrabo's facts and the university's English name; better: link it to a shared record first){% endif %}.</small></p>
+</form>
+{% endif %}
+{% if index is not none %}
+<form method="post" action="/admin/kahrabo/edit/{{ kind }}/{{ index }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hashes" value="{{ hashes_json }}">
+  {% if refs %}<p class="muted">Can't delete: used by {{ refs|join(', ') }}.</p>
+  {% else %}<p><label class="inline"><input type="checkbox" name="confirm" value="yes" required> delete this record (can't be undone here; a backup is kept in .editor-backups)</label> <button>Delete</button></p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

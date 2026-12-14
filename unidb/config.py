@@ -31,3 +31,12 @@ SCORECARD_API_KEY = _get("SCORECARD_API_KEY")  # free key from https://api.data.
 CONTACT = _get("UNIDB_CONTACT")
 USER_AGENT = f"unidb/0.1 ({CONTACT or 'contact not set'}) python-httpx"
 HTTP_TIMEOUT = 120.0
+
+# The Kahrabo website folder. The Kahrabo workspace edits its data files (src/data, src/guides)
+# through the website's own helper, scripts/editor/cli.mjs (needs Node.js).
+WEBSITE_DIR = Path(_get("KAHRABO_WEBSITE_DIR") or (PROJECT_DIR.parent / "website"))
+
+# "Sync with Aplist" and "To Aplist" (unidb/aplist_sync.py) call Aplist's /api/kred/*.
+# APLIST_TOKEN must equal KRED_TOKEN in Aplist's environment.
+APLIST_URL = (_get("APLIST_URL") or "http://127.0.0.1:3000").rstrip("/")
+APLIST_TOKEN = _get("APLIST_TOKEN")

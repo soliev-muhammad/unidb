@@ -1,20 +1,41 @@
+{% set ws = WORKSPACES[workspace or 'all'] %}
+{% set ws_colour = {"all": "#111827", "kahrabo": "#D97706"}[workspace or 'all'] %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}unidb{% endblock %} · unidb</title>
+  <title>{% block title %}{{ ws.name }}{% endblock %} · KrEd-DB {{ ws.name }}</title>
+  <link rel="icon" href="data:image/svg+xml,{{ ('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 16\'><rect width=\'16\' height=\'16\' rx=\'3\' fill=\'' ~ ws_colour ~ '\'/></svg>')|urlencode }}">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-<header class="top">
-  <a href="/admin" class="brand">unidb</a>
-  <span class="muted">university database · review</span>
+<body class="ws-{{ workspace or 'all' }}">
+<header class="band">
+  <a href="{{ ws.href }}" class="brand">KrEd-DB · {{ ws.name }}</a>
+  <span class="hint">{{ ws.hint }}</span>
   {% if request.session.get('admin') %}
-  <a href="/api/docs" class="right">API docs</a>
+  <nav class="switcher" aria-label="Workspaces">
+    {% for key, w in WORKSPACES.items() %}
+    <a href="{{ w.href }}" {{ 'aria-current=page' if key == (workspace or 'all') }}>{{ w.name }}</a>
+    {% endfor %}
+  </nav>
   <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button></form>
   {% endif %}
 </header>
+{% if request.session.get('admin') %}
+<nav class="subnav">
+  {% if workspace == 'kahrabo' %}
+    <a href="/admin/kahrabo?tab=universities" {{ 'aria-current=page' if tab == 'universities' }}>Universities</a>
+    <a href="/admin/kahrabo?tab=programmes" {{ 'aria-current=page' if tab == 'programmes' }}>Programmes</a>
+    <a href="/admin/kahrabo/edit/countries" {{ 'aria-current=page' if tab == 'edit' }}>Edit content</a>
+  {% else %}
+    <a href="/admin" {{ 'aria-current=page' if base is defined }}>Review queue</a>
+    <a href="/admin/countries" {{ 'aria-current=page' if by_region is defined }}>Countries</a>
+    <a href="/admin/aplist-sync" {{ 'aria-current=page' if aplist_sync is defined }}>Sync with Aplist</a>
+    <a href="/api/docs">API docs</a>
+  {% endif %}
+</nav>
+{% endif %}
 <main>{% block content %}{% endblock %}</main>
 </body>
 </html>

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Kahrabo {{ tab }}{% endblock %}
+{% block content %}
+<h1>Kahrabo {{ 'universities' if tab == 'universities' else 'programmes' }}</h1>
+<p class="muted">Read from the website's data files (website/src/data/{{ tab }}.json); change their texts with “Edit”. Here you link each one to its shared record, see where the facts differ and approve it for Kahrabo.
+  Nothing is copied automatically in either direction.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p><strong>{{ counts.linked }}</strong> of {{ counts.total }} linked · <strong>{{ counts.approved }}</strong> approved for Kahrabo</p>
+
+{% for r in rows %}
+{% set k = r.k %}
+<article class="card krow" id="k-{{ k.slug }}">
+  <div>
+    <span class="muted">{{ k.slug }}</span>
+    <h2>{{ k.name }}</h2>
+    {% if tab == 'programmes' %}<p class="muted">{{ r.parent or k.university }} · {{ k.level }} · {{ k.language }}</p>
+    {% else %}<p class="muted">{{ k.city }} · {{ k.country }}</p>{% endif %}
+    {% if k.placeholder %}<p class="muted">Placeholder data on the website.</p>{% endif %}
+  </div>
+  <div>
+    <a class="btn" href="/admin/kahrabo/edit/{{ tab }}/{{ loop.index0 }}">Edit</a>
+    {% if r.shared %}
+      <span class="badge small">shared record</span> <span class="badge small {{ r.shared.status }}">facts {{ STATUS_LABELS[r.shared.status]|lower }}</span>
+      <h2><a href="/admin/{{ tab }}/{{ r.shared.id }}/edit?back={{ back|urlencode }}">{{ r.shared.name }}</a></h2>
+      {% if r.differences %}<p class="error" style="padding:3px 8px">{{ r.differences }} difference{{ '' if r.differences == 1 else 's' }} in the facts</p>{% endif %}
+      <table class="facts"><tr><th></th><th>Kahrabo</th><th>Shared</th></tr>
+        {% for f in r.facts %}<tr class="{{ 'differs' if f.differs }}"><th>{{ f.label }}</th><td>{{ f.kahrabo or '—' }}</td><td>{{ f.shared or '—' }}</td></tr>{% endfor %}
+      </table>
+    {% else %}
+      <p class="muted">Not linked to a shared record yet.</p>
+    {% endif %}
+  </div>
+  <div class="actions">
+    {% if r.shared %}
+      <span class="badge {{ 'product-pending' if r.shared.kahrabo_status == 'pending' else r.shared.kahrabo_status }}">Kahrabo: {{ PRODUCT_LABELS[r.shared.kahrabo_status] }}</span>
+      {% for s, label, cls in [("approved", "Approve for Kahrabo", "primary"), ("rejected", "Don't use on Kahrabo", "danger"), ("unused", "Not decided", "")] %}
+      <form method="post" action="/admin/{{ tab }}/{{ r.shared.id }}/product">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}#k-{{ k.slug }}">
+        <input type="hidden" name="product" value="kahrabo"><input type="hidden" name="status" value="{{ s }}">
+        <button class="btn {{ cls }}" {{ 'aria-current=true' if r.shared.kahrabo_status == s }}>{{ label }}</button>
+      </form>
+      {% endfor %}
+      <a class="btn" href="/admin/kahrabo/{{ tab }}/{{ k.slug }}/link">Change link</a>
+    {% else %}
+      <a class="btn primary" href="/admin/kahrabo/{{ tab }}/{{ k.slug }}/link">Link to a shared record…</a>
+    {% endif %}
+  </div>
+</article>
+{% endfor %}
+<p class="muted">In stage 1 “Approve for Kahrabo” is recorded only; the website starts using it in stage 2.</p>
+{% endblock %}

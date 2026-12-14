@@ -55,15 +55,27 @@
   </section>
   {% endif %}
   <section class="card">
+    <h2>Used by</h2>
+    <p>Kahrabo: <span class="badge {{ entity.kahrabo_status }}">{{ PRODUCT_LABELS[entity.kahrabo_status] }}</span>
+      {% if entity.kahrabo_slug %}<span class="muted">· linked to “{{ entity.kahrabo_slug }}”</span>{% endif %}</p>
+    <p class="muted">Aplist decides in its own admin (Approval, From KrEd-DB); it gets a copy of this record with “Sync with Aplist”.</p>
+  </section>
+  <section class="card">
     <h2>History</h2>
     <ol class="history">{% for h in history %}
-      <li><strong>{{ h.reason|replace('_', ' ') }}</strong>{% if h.source %} ({{ h.source }}){% endif %}
+      <li><strong>{{ h.reason|replace('_', ' ') }}{% if h.product %} · {{ h.product|capitalize }}{% endif %}</strong>{% if h.source %} ({{ h.source }}){% endif %}
         <span class="muted">{{ h.changed_at.strftime('%d %b %Y %H:%M') }}</span>
-        {% if h.old_status != h.new_status %}<br>{{ labels.get(h.old_status, h.old_status) }} → {{ labels.get(h.new_status, h.new_status) }}{% endif %}
+        {% set hl = PRODUCT_LABELS if h.product else labels %}
+        {% if h.old_status != h.new_status %}<br>{{ hl.get(h.old_status, h.old_status) }} → {{ hl.get(h.new_status, h.new_status) }}{% endif %}
         {% set d = diff(h.old_values, h.new_values) %}
         {% if d %}<br><span class="muted">{% for k, o, n in d %}{{ k }}: {{ o if o is not none else '—' }} → {{ n if n is not none else '—' }}{{ '; ' if not loop.last }}{% endfor %}</span>{% endif %}
       </li>
     {% else %}<li class="muted">No changes yet.</li>{% endfor %}</ol>
+  </section>
+  <section class="card danger-zone">
+    <h2>Delete</h2>
+    <p class="muted">Rejecting hides a record and keeps it. Deleting removes it for good.</p>
+    <a class="btn danger" href="/admin/{{ what }}/{{ entity.id }}/delete?back={{ back|urlencode }}">Delete permanently…</a>
   </section>
 </aside>
 </div>

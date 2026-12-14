@@ -12,6 +12,9 @@ decides what happens to each record:
 3. Otherwise → a new record with status `pending`.
 
 Fields an admin edited by hand (locked_fields) are never overwritten by an import.
+Whenever a record goes back to `pending`, an approval for Kahrabo or Aplist goes back to `pending`
+too, so the change is looked at before the products use it.
+A record that was permanently deleted keeps its source records with `no_reimport`, and is skipped.
 """
 from __future__ import annotations
 
@@ -26,8 +29,8 @@ from urllib.parse import urlparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .models import (PROGRAMME_FIELDS, UNIVERSITY_FIELDS, History, Programme, SourceRecord, Status,
-                     University, utcnow)
+from .models import (PRODUCTS, PROGRAMME_FIELDS, UNIVERSITY_FIELDS, History, ProductStatus, Programme, SourceRecord,
+                     Status, University, utcnow)
 
 
 # ── What importers produce ───────────────────────────────────────────────────
@@ -124,6 +127,14 @@ def norm_name(name: str | None) -> str:
     return text.removeprefix("the ")
 
 
+def back_to_pending(entity) -> None:
+    """The facts changed: review them again, and so must each product that had approved them."""
+    entity.status = Status.pending.value
+    for product in PRODUCTS:
+        if getattr(entity, f"{product}_status") == ProductStatus.approved.value:
+            setattr(entity, f"{product}_status", ProductStatus.pending.value)
+
+
 def snapshot(entity, fields: list[str]) -> dict:
     return to_json({f: getattr(entity, f) for f in fields})
 
@@ -217,6 +228,9 @@ class Ingestor:
         key = ("university", data.source_id)
         rec = self.records.get(key)
         now = utcnow()
+        if rec is not None and rec.no_reimport:
+            self.stats.skipped += 1  # permanently deleted by the admin
+            return None
 
         if rec is not None and rec.university is not None:
             uni = rec.university
@@ -226,7 +240,7 @@ class Ingestor:
                 return uni
             old_values, old_status, old_source = snapshot(uni, UNIVERSITY_FIELDS), uni.status, rec.data
             self._apply(uni, values, owner=(uni.source == self.source and uni.source_id == data.source_id))
-            uni.status = Status.pending.value
+            back_to_pending(uni)
             uni.updated_at = now
             rec.data, rec.data_hash, rec.source_url = source_data, digest, clean(data.source_url)
             self.session.flush()
@@ -242,7 +256,7 @@ class Ingestor:
             self._apply(uni, values, owner=False)
             filled = snapshot(uni, UNIVERSITY_FIELDS) != old_values
             if filled:
-                uni.status = Status.pending.value
+                back_to_pending(uni)
                 uni.updated_at = now
             rec = SourceRecord(kind="university", source=self.source, source_id=data.source_id, university=uni,
                                data=source_data, data_hash=digest, source_url=clean(data.source_url))
@@ -283,6 +297,9 @@ class Ingestor:
         key = ("programme", data.source_id)
         rec = self.records.get(key)
         now = utcnow()
+        if rec is not None and rec.no_reimport:
+            self.stats.skipped += 1
+            return None
 
         if rec is not None and rec.programme is not None:
             prog = rec.programme
@@ -292,7 +309,7 @@ class Ingestor:
                 return prog
             old_values, old_status, old_source = snapshot(prog, PROGRAMME_FIELDS), prog.status, rec.data
             self._apply(prog, values, owner=True)
-            prog.status = Status.pending.value
+            back_to_pending(prog)
             prog.updated_at = now
             rec.data, rec.data_hash, rec.source_url = source_data, digest, values["source_url"]
             self.session.flush()
