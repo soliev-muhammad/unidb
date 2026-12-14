@@ -1,0 +1,69 @@
+{# One form field per schema field type. Plain HTML only. name = path, e.g. f.page.steps.2.title #}
+{% macro textarea(name, value, rows=4) %}<textarea name="{{ name }}" rows="{{ rows }}">{{ '\n' }}{{ value if value is not none else '' }}</textarea>{% endmacro %}
+
+{% macro field(f, value, name, data, schema) %}
+{% set typ = f.type or 'text' %}
+{% if typ == 'group' %}
+<fieldset><legend>{{ f.label }}</legend>
+  {% for sub in f.fields %}{{ field(sub, (value or {}).get(sub.key), name ~ '.' ~ sub.key, data, schema) }}{% endfor %}
+</fieldset>
+{% elif typ == 'rows' %}
+<fieldset><legend>{{ f.label }}</legend>
+<table class="rows">
+  <tr><th>Order</th>{% for c in f.columns %}<th>{{ c.label }}</th>{% endfor %}<th>Remove</th></tr>
+  {% set rows = value or [] %}
+  {% for i in range(rows|length + 2) %}
+  {% set row = rows[i] if i < rows|length else {} %}
+  <tr>
+    <td><input name="{{ name }}.{{ i }}.__order" value="{{ i + 1 }}" size="2"></td>
+    {% for c in f.columns %}
+    <td>{% if c.type == 'list' %}{{ textarea(name ~ '.' ~ i ~ '.' ~ c.key, (row.get(c.key) or [])|join('\n'), 3) }}
+        {% elif c.type == 'textarea' %}{{ textarea(name ~ '.' ~ i ~ '.' ~ c.key, row.get(c.key), 2) }}
+        {% else %}<input name="{{ name }}.{{ i }}.{{ c.key }}" value="{{ row.get(c.key) or '' }}">{% endif %}</td>
+    {% endfor %}
+    <td>{% if i < rows|length %}<input type="checkbox" name="{{ name }}.{{ i }}.__remove">{% else %}new{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</fieldset>
+{% else %}
+<label><b>{{ f.label }}</b>{% if f.required %} *{% endif %}{% if f.help %}<br><small>{{ f.help }}</small>{% endif %}<br>
+{% if typ in ('textarea', 'rich') %}
+  {{ textarea(name, value, 14 if f.tall else (8 if typ == 'rich' else 3)) }}
+  {% if typ == 'rich' %}<small>Markdown: **bold**, *italic*, - list item, ### heading, [text](https://…)</small>{% endif %}
+{% elif typ == 'list' %}
+  {{ textarea(name, (value or [])|join('\n'), 4) }}<small>One per line.</small>
+{% elif typ == 'number' %}
+  <input name="{{ name }}" value="{{ value if value is not none else '' }}" inputmode="decimal">
+{% elif typ == 'date' %}
+  <input type="date" name="{{ name }}" value="{{ (value or '')[:10] }}">
+{% elif typ == 'bool' %}
+  <input type="checkbox" name="{{ name }}" {{ 'checked' if value }}>
+{% elif typ == 'select' %}
+  <select name="{{ name }}">
+    {% if not f.required or value not in f.options|map(attribute='value')|list %}<option value=""></option>{% endif %}
+    {% for o in f.options %}<option value="{{ o.value }}" {{ 'selected' if o.value == value }}>{{ o.label }}</option>{% endfor %}
+  </select>
+{% elif typ == 'ref' %}
+  <select name="{{ name }}"><option value=""></option>
+    {% for r in data[f.to] %}<option value="{{ r.slug }}" {{ 'selected' if r.slug == value }}>{{ r[schema[f.to].titleField] }} ({{ r.slug }})</option>{% endfor %}
+  </select>
+{% elif typ in ('multi', 'multiref') %}
+  {% set options = f.options if typ == 'multi' else data[f.to]|map(attribute='slug')|list %}
+  {% for o in options %}{% set v = o.value if typ == 'multi' else o %}
+  <label class="inline"><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in (value or []) }}> {{ o.label if typ == 'multi' else v }}</label>
+  {% endfor %}
+{% elif typ == 'owner' %}
+  <select name="{{ name }}"><option value=""></option>
+    {% for kind in ['countries', 'universities', 'programmes', 'scholarships'] %}
+    <optgroup label="{{ schema[kind].label }}">{% for r in data[kind] %}<option value="{{ r.slug }}" {{ 'selected' if r.slug == value }}>{{ r.slug }}</option>{% endfor %}</optgroup>
+    {% endfor %}
+  </select>
+{% elif typ == 'timezone' %}
+  <input name="{{ name }}" value="{{ value or '' }}" list="timezones" placeholder="Europe/Riga">
+{% else %}
+  <input name="{{ name }}" value="{{ value if value is not none else '' }}">
+{% endif %}
+</label>
+{% endif %}
+{% endmacro %}

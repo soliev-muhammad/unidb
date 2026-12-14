@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ entity.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ back }}">← Back</a></p>
+<form method="post" class="card danger-zone" style="max-width:640px">
+  <h1>Delete “{{ entity.name }}” permanently?</h1>
+  <p>This removes the {{ 'university' if what == 'universities' else 'programme' }} from KrEd-DB{% if programmes %} together with its <strong>{{ programmes }} programme{{ '' if programmes == 1 else 's' }}</strong>{% endif %}.
+    <strong>It cannot be undone.</strong></p>
+  <ul>
+    <li>Kahrabo and Aplist stop receiving it{% if entity.kahrabo_slug %}; the link to Kahrabo's “{{ entity.kahrabo_slug }}” is removed{% endif %}.</li>
+    <li>Later imports will <strong>not</strong> bring it back (its sources are marked “do not import again”).</li>
+    <li>A history entry keeps its last values.</li>
+  </ul>
+  <p class="muted">To only hide it, use Reject instead.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+  <label class="check" style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" name="confirm" value="yes" required style="width:auto"> I understand that this cannot be undone</label>
+  <div class="row"><button class="btn danger">Delete permanently</button><a class="btn" href="{{ back }}">Cancel</a></div>
+</form>
+{% endblock %}

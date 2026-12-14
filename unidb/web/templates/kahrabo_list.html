@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set tab = 'edit' %}
+{% block title %}Edit {{ spec.label if spec else 'content' }}{% endblock %}
+{% block content %}
+<p>{% for k, s in schema.items() %}<a href="/admin/kahrabo/edit/{{ k }}">{% if k == kind %}<b>{{ s.label }}</b>{% else %}{{ s.label }}{% endif %}</a> ({{ data[k]|length }}){{ ' · ' if not loop.last }}{% endfor %}</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if errors %}<p class="error">The website data has {{ errors|length }} problem(s) now: {{ errors[:5]|join('; ') }}</p>{% endif %}
+{% if spec %}
+<form method="get"><input type="search" name="q" value="{{ q }}" placeholder="Search" style="width:auto"> <button>Search</button>
+  <a href="/admin/kahrabo/edit/{{ kind }}/new">+ New</a></form>
+<table class="country-table">
+  {% for i, rec in rows %}
+  <tr><td><a href="/admin/kahrabo/edit/{{ kind }}/{{ i }}">{{ title(rec) }}</a></td>
+    <td class="muted">{{ rec.get(spec.subtitleField) if spec.subtitleField else rec.get('slug', '') }}</td>
+    <td class="muted">{% if rec.placeholder %}placeholder{% endif %}</td>
+    <td class="muted">{% if rec.slug in linked %}linked · Kahrabo: {{ PRODUCT_LABELS[linked[rec.slug]] }}{% endif %}</td></tr>
+  {% else %}<tr><td>Nothing found.</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

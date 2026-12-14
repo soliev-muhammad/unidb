@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sync with Aplist{% endblock %}
+{% block content %}
+<h1>Sync with Aplist</h1>
+<p>Aplist decides in its own admin. This button exchanges data with it ({{ url }}):</p>
+<ol>
+  <li>takes the entries you approved in Aplist admin that KrEd-DB doesn't have yet (users' own universities, Kahrabo entries without a shared record) and adds them here as approved, then tells Aplist their ids;</li>
+  <li>sends Aplist a copy of every record that isn't rejected, for “From KrEd-DB” and “KrEd-DB has a newer value” in Aplist admin. Aplist never changes its cards by itself.</li>
+</ol>
+{% if not token_set %}<p class="error">APLIST_TOKEN is not set in unidb/.env (the same secret as KRED_TOKEN in Aplist's .env).</p>{% endif %}
+{% if message %}<p class="{{ '' if ok else 'error' }}"><b>{{ message }}</b></p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">Sync with Aplist</button></form>
+<p class="muted">Takes about a minute for 30,000 records. Command line: <code>python -m unidb.aplist_sync</code></p>
+{% endblock %}

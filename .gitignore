@@ -6,3 +6,4 @@ data/*.sqlite*
 .pytest_cache/
 data/*.synced
 data/*.download
+data/backups/

@@ -14,7 +14,7 @@ from __future__ import annotations
 import enum
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -30,6 +30,17 @@ class Status(str, enum.Enum):
 
 
 STATUSES = [s.value for s in Status]
+
+# Per product: may Kahrabo / Aplist use this record? `status` above says whether the facts are reviewed.
+class ProductStatus(str, enum.Enum):
+    unused = "unused"      # nobody decided yet
+    pending = "pending"    # was approved, then a source changed it: look again
+    approved = "approved"
+    rejected = "rejected"
+
+
+PRODUCT_STATUSES = [s.value for s in ProductStatus]
+PRODUCTS = ["kahrabo"]  # Aplist decides in its own admin since 14 Dec 2026 (aplist_status kept, unused)
 
 
 class Base(DeclarativeBase):
@@ -50,6 +61,10 @@ class University(Base):
     source: Mapped[str] = mapped_column(String(50))
     source_id: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default=Status.pending.value, index=True)
+    kahrabo_status: Mapped[str] = mapped_column(String(20), default=ProductStatus.unused.value, index=True)
+    aplist_status: Mapped[str] = mapped_column(String(20), default=ProductStatus.unused.value, index=True)
+    # The record's slug in the Kahrabo website's data (website/src/data/universities.json), if linked.
+    kahrabo_slug: Mapped[str | None] = mapped_column(String(200), index=True)
     # Fields an admin corrected by hand: imports never overwrite them.
     locked_fields: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -79,6 +94,9 @@ class Programme(Base):
     source: Mapped[str] = mapped_column(String(50))
     source_id: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default=Status.pending.value, index=True)
+    kahrabo_status: Mapped[str] = mapped_column(String(20), default=ProductStatus.unused.value, index=True)
+    aplist_status: Mapped[str] = mapped_column(String(20), default=ProductStatus.unused.value, index=True)
+    kahrabo_slug: Mapped[str | None] = mapped_column(String(200), index=True)  # programmes.json slug
     locked_fields: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -102,6 +120,11 @@ class SourceRecord(Base):
     data: Mapped[dict] = mapped_column(JSON)  # what the source sent last time (the fields we use)
     data_hash: Mapped[str] = mapped_column(String(64))
     source_url: Mapped[str | None] = mapped_column(String(1000))
+    # Set when the record was permanently deleted: later imports skip it instead of re-creating it.
+    no_reimport: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Source "aplist-user" only: how many Aplist users added this (kept out of the data hash on purpose,
+    # so a new user adding it does not send the record back for review).
+    lead_users: Mapped[int | None] = mapped_column(Integer)
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -109,6 +132,18 @@ class SourceRecord(Base):
     programme: Mapped[Programme | None] = relationship(back_populates="sources")
 
     __table_args__ = (UniqueConstraint("kind", "source", "source_id", name="uq_source_record"),)
+
+
+class Country(Base):
+    """One row per country. The region comes from regions.py (worked out from the code)."""
+    __tablename__ = "countries"
+
+    code: Mapped[str] = mapped_column(String(2), primary_key=True)  # ISO 3166-1 alpha-2
+    name_en: Mapped[str | None] = mapped_column(String(200))
+    name_ru: Mapped[str | None] = mapped_column(String(200))
+    region: Mapped[str | None] = mapped_column(String(100), index=True)
+    kahrabo_slug: Mapped[str | None] = mapped_column(String(100))  # e.g. "latvia" in countries.json
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class History(Base):
@@ -119,8 +154,10 @@ class History(Base):
     university_id: Mapped[int | None] = mapped_column(ForeignKey("universities.id"), index=True)
     programme_id: Mapped[int | None] = mapped_column(ForeignKey("programmes.id"), index=True)
     # source_changed · source_added (another source filled empty fields) · manual_edit · review
+    # · product_review (Kahrabo/Aplist status) · deleted (permanently; ids are then empty, old_values keeps it)
     reason: Mapped[str] = mapped_column(String(30))
     source: Mapped[str | None] = mapped_column(String(50))
+    product: Mapped[str | None] = mapped_column(String(20))  # kahrabo / aplist for product_review
     old_status: Mapped[str | None] = mapped_column(String(20))
     new_status: Mapped[str | None] = mapped_column(String(20))
     old_values: Mapped[dict | None] = mapped_column(JSON)  # the record's fields before

@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .ingest import clean, snapshot
-from .models import PROGRAMME_FIELDS, UNIVERSITY_FIELDS, History, Programme, Status, University, utcnow
+from .models import (PRODUCT_STATUSES, PRODUCTS, PROGRAMME_FIELDS, UNIVERSITY_FIELDS, History, ProductStatus,
+                     Programme, SourceRecord, Status, University, utcnow)
 
 MODELS = {"universities": (University, "university", UNIVERSITY_FIELDS),
           "programmes": (Programme, "programme", PROGRAMME_FIELDS)}
@@ -110,3 +111,101 @@ def edit(session: Session, what: str, record_id: int, form: dict, *, approve: bo
     session.flush()
     _record_history(session, entity, kind, fields, "manual_edit", old_status, old_values)
     session.commit()
+
+
+# ── Kahrabo / Aplist approval ────────────────────────────────────────────────
+
+def _approve_facts(session: Session, entity, kind: str, fields: list[str]) -> None:
+    """Approving a record for a product also marks its facts as reviewed."""
+    if entity.status != Status.approved.value:
+        old_status, old_values = entity.status, snapshot(entity, fields)
+        entity.status = Status.approved.value
+        entity.reviewed_at = utcnow()
+        session.flush()
+        _record_history(session, entity, kind, fields, "review", old_status, old_values)
+
+
+def _set_product(session: Session, entity, kind: str, fields: list[str], product: str, status: str) -> bool:
+    column = f"{product}_status"
+    old = getattr(entity, column)
+    if status == ProductStatus.approved.value:
+        _approve_facts(session, entity, kind, fields)
+        if kind == "programme":  # a programme needs its university's facts too
+            _approve_facts(session, entity.university, "university", UNIVERSITY_FIELDS)
+    if old == status:
+        return False
+    setattr(entity, column, status)
+    session.flush()
+    session.add(History(kind=kind, reason="product_review", product=product,
+                        university_id=entity.id if kind == "university" else None,
+                        programme_id=entity.id if kind == "programme" else None,
+                        old_status=old, new_status=status))
+    return True
+
+
+def set_product_status(session: Session, what: str, record_id: int, product: str, status: str) -> None:
+    model, kind, fields = MODELS[what]
+    entity = session.get(model, record_id)
+    if entity is None or product not in PRODUCTS or status not in PRODUCT_STATUSES:
+        raise ValueError("unknown record, product or status")
+    _set_product(session, entity, kind, fields, product, status)
+    session.commit()
+
+
+def approve_for_product_with_programmes(session: Session, university_id: int, product: str) -> int:
+    """Approve the university and its programmes for one product. Programmes whose facts were
+    rejected, or that this product rejected, are left alone. Returns how many records changed."""
+    uni = session.get(University, university_id)
+    if uni is None or product not in PRODUCTS:
+        raise ValueError("unknown university or product")
+    changed = int(_set_product(session, uni, "university", UNIVERSITY_FIELDS, product, ProductStatus.approved.value))
+    column = getattr(Programme, f"{product}_status")
+    for prog in session.scalars(select(Programme).where(
+            Programme.university_id == university_id, Programme.status != Status.rejected.value,
+            column.in_([ProductStatus.unused.value, ProductStatus.pending.value]))):
+        changed += _set_product(session, prog, "programme", PROGRAMME_FIELDS, product, ProductStatus.approved.value)
+    session.commit()
+    return changed
+
+
+# ── Link to the Kahrabo website's records ────────────────────────────────────
+
+def link_kahrabo(session: Session, what: str, record_id: int | None, slug: str) -> None:
+    """Link a Kahrabo slug to one record (record_id None = unlink). A slug links to one record only."""
+    model = MODELS[what][0]
+    session.execute(update(model).where(model.kahrabo_slug == slug).values(kahrabo_slug=None))
+    if record_id is not None:
+        entity = session.get(model, record_id)
+        if entity is None:
+            raise ValueError("unknown record")
+        entity.kahrabo_slug = slug
+    session.commit()
+
+
+# ── Permanent delete ─────────────────────────────────────────────────────────
+
+def delete_permanently(session: Session, what: str, record_id: int) -> str:
+    """Delete a record for good (a university takes its programmes with it). Its source records
+    stay, marked no_reimport, so the next import does not bring it back. A history row keeps the
+    old values. Returns the deleted record's name."""
+    model, kind, fields = MODELS[what]
+    entity = session.get(model, record_id)
+    if entity is None:
+        raise ValueError("unknown record")
+    victims = [(kind, entity, fields)]
+    if kind == "university":
+        victims += [("programme", p, PROGRAMME_FIELDS) for p in entity.programmes]
+    for k, e, f in victims:
+        id_col = SourceRecord.university_id if k == "university" else SourceRecord.programme_id
+        session.execute(update(SourceRecord).where(id_col == e.id)
+                        .values(no_reimport=True, university_id=None, programme_id=None))
+        hist_col = History.university_id if k == "university" else History.programme_id
+        session.execute(update(History).where(hist_col == e.id).values(**{hist_col.key: None}))
+        session.add(History(kind=k, reason="deleted", old_status=e.status,
+                            old_values={**snapshot(e, f), "id": e.id, "source": e.source, "source_id": e.source_id}))
+    name = entity.name
+    session.flush()
+    session.expire_all()
+    session.delete(session.get(model, record_id))
+    session.commit()
+    return name
